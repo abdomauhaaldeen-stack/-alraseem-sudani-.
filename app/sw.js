@@ -1,4 +1,4 @@
-const CACHE_NAME = 'alraseem-sudani-ghp-v1';
+const CACHE_NAME = 'alraseem-sudani-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -13,13 +13,20 @@ const CORE_ASSETS = [
   './assets/brand-logo.jpg',
   './assets/icon-192.png',
   './assets/icon-512.png',
+  './assets/favicon.png',
   './assets/art-nubian-queen.jpg',
   './assets/art-calligraphy-gold.jpg',
   './assets/art-khartoum-nile.jpg',
   './assets/art-meroe-pyramids.jpg',
   './assets/art-coffee-jebena.jpg',
   './assets/art-nubian-abstract.jpg',
-  './assets/art-kush-geometry.jpg'
+  './assets/art-kush-geometry.jpg',
+  './assets/avatar-admin.jpg',
+  './assets/avatar-amina.jpg',
+  './assets/avatar-tariq.jpg',
+  './assets/avatar-salma.jpg',
+  './assets/avatar-omer.jpg',
+  './assets/avatar-hala.jpg'
 ];
 
 self.addEventListener('install', (e) => {
@@ -39,7 +46,7 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || e.request.url.includes('./api/')) return;
+  if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;
   e.respondWith(
     caches.match(e.request).then((cached) => {
       const fetchPromise = fetch(e.request)

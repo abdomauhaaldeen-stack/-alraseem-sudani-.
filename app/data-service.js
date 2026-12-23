@@ -1,21 +1,23 @@
 /**
  * ALRASEEM SUDANI | الرسيم السوداني
- * Hybrid Data Engine:
- *  - Uses live Node.js REST API when served via http(s):// (or when custom API URL is set)
- *  - Uses persistent on-device store (localStorage + IndexedDB for large images/audio)
- *    when running standalone offline inside the Android APK!
+ * Hybrid Data Engine v2:
+ *  - Uses Supabase Cloud when configured
+ *  - Uses live Node.js REST API when served via http(s):// (or custom API URL)
+ *  - Uses rich persistent on-device store (localStorage + IndexedDB for large images/audio)
+ *    with instant Facebook-style social graph (reactions, followers, following, comment likes, messages)
  */
 window.DataService = (function () {
-  const DB_KEY = 'alraseem_local_db_v1';
+  const DB_KEY = 'alraseem_local_db_v2';
   const TOKEN_KEY = 'alraseem_auth_token';
   const USER_KEY = 'alraseem_auth_user';
+  const SIGNED_OUT_KEY = 'alraseem_signed_out';
   const API_URL_KEY = 'alraseem_api_url';
   const IDB_NAME = 'alraseem_media_store';
   const IDB_STORE = 'blobs';
 
   const isLocalFile = location.protocol === 'file:' || location.protocol === 'content:' || location.hostname === 'appassets.androidplatform.net';
   let customApiUrl = localStorage.getItem(API_URL_KEY) || '';
-  let mode = (isLocalFile && !customApiUrl) ? 'local' : 'remote';
+  let mode = customApiUrl ? 'remote' : 'local';
 
   // ---------- IndexedDB helper for large high-res artworks & voice recordings ----------
   let idbPromise = null;
@@ -68,12 +70,24 @@ window.DataService = (function () {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   }
 
+  function ensureCollections(db) {
+    if (!Array.isArray(db.comment_likes)) db.comment_likes = [];
+    if (!Array.isArray(db.messages)) db.messages = [];
+    if (!Array.isArray(db.notifications)) db.notifications = [];
+    if (!Array.isArray(db.reports)) db.reports = [];
+    if (!Array.isArray(db.followers)) db.followers = [];
+    if (!Array.isArray(db.favorites)) db.favorites = [];
+    if (!Array.isArray(db.likes)) db.likes = [];
+    if (!Array.isArray(db.comments)) db.comments = [];
+    return db;
+  }
+
   function loadLocalDb() {
     try {
       const raw = localStorage.getItem(DB_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) return ensureCollections(JSON.parse(raw));
     } catch {}
-    const seeded = JSON.parse(JSON.stringify(window.ALRASEEM_SEED));
+    const seeded = ensureCollections(JSON.parse(JSON.stringify(window.ALRASEEM_SEED)));
     saveLocalDb(seeded);
     return seeded;
   }
@@ -124,28 +138,63 @@ window.DataService = (function () {
     return safe;
   }
 
+  function enrichCommentLocal(db, c, viewerId) {
+    const cLikes = db.comment_likes.filter((cl) => cl.comment_id === c.id);
+    return {
+      ...c,
+      likes_count: cLikes.length,
+      is_liked: Boolean(viewerId && cLikes.some((cl) => cl.user_id === viewerId)),
+      user: sanitizeProfile(db.profiles.find((p) => p.id === c.user_id)),
+    };
+  }
+
   function enrichArtLocal(db, a, viewerId) {
     const artist = db.profiles.find((p) => p.id === a.artist_id);
     const category = db.categories.find((c) => c.id === a.category_id);
+    const artLikes = db.likes.filter((l) => l.artwork_id === a.id);
+    const myLike = viewerId ? artLikes.find((l) => l.user_id === viewerId) : null;
+    const summary = {};
+    artLikes.forEach((l) => {
+      const r = l.reaction || 'like';
+      summary[r] = (summary[r] || 0) + 1;
+    });
+    const top_reactions = Object.entries(summary)
+      .sort((x, y) => y[1] - x[1])
+      .slice(0, 3)
+      .map(([k]) => k);
+
+    const artComments = db.comments
+      .filter((c) => c.artwork_id === a.id)
+      .sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
+
     return {
       ...a,
-      likes_count: db.likes.filter((l) => l.artwork_id === a.id).length,
-      comments_count: db.comments.filter((c) => c.artwork_id === a.id).length,
-      is_liked: Boolean(viewerId && db.likes.some((l) => l.artwork_id === a.id && l.user_id === viewerId)),
+      post_type: a.post_type || (a.image_url ? 'artwork' : 'status'),
+      shares_count: a.shares_count || 0,
+      likes_count: artLikes.length,
+      reactions_summary: summary,
+      top_reactions,
+      my_reaction: myLike ? (myLike.reaction || 'like') : '',
+      is_liked: Boolean(myLike),
       is_favorited: Boolean(viewerId && db.favorites.some((f) => f.artwork_id === a.id && f.user_id === viewerId)),
-      artist: sanitizeProfile(artist),
+      comments_count: artComments.length,
+      recent_comments: artComments.filter((c) => !c.parent_id).slice(-2).map((c) => enrichCommentLocal(db, c, viewerId)),
+      artist: artist ? enrichProfileLocal(db, artist, viewerId) : null,
       category: category || null,
     };
   }
 
   function enrichProfileLocal(db, p, viewerId) {
+    const pArtIds = new Set(db.artworks.filter((a) => a.artist_id === p.id).map((a) => a.id));
     return {
       ...sanitizeProfile(p),
       followers_count: db.followers.filter((f) => f.following_id === p.id).length,
       following_count: db.followers.filter((f) => f.follower_id === p.id).length,
-      artworks_count: db.artworks.filter((a) => a.artist_id === p.id && a.visibility === 'public').length,
-      total_likes: db.artworks.filter((a) => a.artist_id === p.id).reduce((s, a) => s + db.likes.filter((l) => l.artwork_id === a.id).length, 0),
+      artworks_count: db.artworks.filter((a) => a.artist_id === p.id && a.visibility === 'public' && a.post_type !== 'status').length,
+      posts_count: db.artworks.filter((a) => a.artist_id === p.id && a.visibility === 'public').length,
+      total_likes: db.likes.filter((l) => pArtIds.has(l.artwork_id)).length,
       is_following: Boolean(viewerId && db.followers.some((f) => f.follower_id === viewerId && f.following_id === p.id)),
+      follows_me: Boolean(viewerId && db.followers.some((f) => f.follower_id === p.id && f.following_id === viewerId)),
     };
   }
 
@@ -166,7 +215,6 @@ window.DataService = (function () {
 
   const sb = () => window.SupabaseAdapter;
 
-  // Test remote API / Supabase availability cleanly on boot
   async function init() {
     if (sb() && sb().isConfigured()) {
       try {
@@ -221,6 +269,40 @@ window.DataService = (function () {
     resolveMedia: loadMedia,
     getCurrentUser: getCachedUser,
 
+    async loginAsGuest() {
+      const db = loadLocalDb();
+      const guestId = window.ALRASEEM_SEED.defaultGuestId || 'usr_guest';
+      const found = db.profiles.find((p) => p.id === guestId) || db.profiles.find((p) => p.role === 'artist');
+      if (!found) return null;
+      localStorage.removeItem(SIGNED_OUT_KEY);
+      const user = enrichProfileLocal(db, found, found.id);
+      setToken('local_' + found.id);
+      setCachedUser(user);
+      return user;
+    },
+
+    async switchDemoProfile(profileId) {
+      const db = loadLocalDb();
+      const found = db.profiles.find((p) => p.id === profileId);
+      if (!found) throw new Error('الحساب غير موجود');
+      if (found.role === 'super_admin' || found.role === 'admin') {
+        throw new Error('حساب المشرف يتطلب تسجيل الدخول بكلمة المرور');
+      }
+      if (found.is_suspended) throw new Error('هذا الحساب موقوف مؤقتاً');
+      localStorage.removeItem(SIGNED_OUT_KEY);
+      const user = enrichProfileLocal(db, found, found.id);
+      setToken('local_' + found.id);
+      setCachedUser(user);
+      return user;
+    },
+
+    getQuickSwitchProfiles() {
+      const db = loadLocalDb();
+      return db.profiles
+        .filter((p) => p.role !== 'super_admin' && p.role !== 'admin' && !p.is_suspended)
+        .map((p) => sanitizeProfile(p));
+    },
+
     async refreshMe() {
       if (mode === 'remote') {
         if (!getToken()) return null;
@@ -235,7 +317,12 @@ window.DataService = (function () {
         }
       }
       const db = loadLocalDb();
-      const v = localViewer(db);
+      let v = localViewer(db);
+      if (!v && localStorage.getItem(SIGNED_OUT_KEY) !== '1') {
+        const guestId = window.ALRASEEM_SEED.defaultGuestId || 'usr_guest';
+        v = db.profiles.find((p) => p.id === guestId) || null;
+        if (v) setToken('local_' + v.id);
+      }
       if (!v) return null;
       const enriched = enrichProfileLocal(db, v, v.id);
       setCachedUser(enriched);
@@ -278,6 +365,7 @@ window.DataService = (function () {
       };
       db.profiles.push(profile);
       saveLocalDb(db);
+      localStorage.removeItem(SIGNED_OUT_KEY);
       const user = enrichProfileLocal(db, profile, profile.id);
       setToken('local_' + profile.id);
       setCachedUser(user);
@@ -298,6 +386,7 @@ window.DataService = (function () {
         throw new Error('البريد الإلكتروني أو كلمة المرور غير صحيحة');
       }
       if (found.is_suspended) throw new Error('هذا الحساب موقوف مؤقتاً من قبل الإدارة');
+      localStorage.removeItem(SIGNED_OUT_KEY);
       const user = enrichProfileLocal(db, found, found.id);
       setToken('local_' + found.id);
       setCachedUser(user);
@@ -328,6 +417,7 @@ window.DataService = (function () {
       if (mode === 'remote') {
         try { await apiFetch('/api/auth/logout', { method: 'POST' }); } catch {}
       }
+      localStorage.setItem(SIGNED_OUT_KEY, '1');
       setToken('');
       setCachedUser(null);
     },
@@ -360,23 +450,25 @@ window.DataService = (function () {
         });
       }
       const out = list.map((a) => enrichArtLocal(db, a, viewer?.id));
-      if (params.sort === 'popular') out.sort((a, b) => (b.likes_count * 3 + b.views_count) - (a.likes_count * 3 + a.views_count));
+      if (params.sort === 'popular') out.sort((a, b) => (b.likes_count * 3 + b.comments_count * 2 + b.views_count) - (a.likes_count * 3 + a.comments_count * 2 + a.views_count));
       else out.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
       return out;
     },
 
-    async getArtworkDetail(id) {
+    async getArtworkDetail(id, incrementView = true) {
       if (mode === 'remote') return apiFetch(`/api/artworks/${id}`);
       const db = loadLocalDb();
       const viewer = localViewer(db);
       const art = db.artworks.find((a) => a.id === id);
       if (!art) throw new Error('العمل غير موجود');
-      art.views_count = (art.views_count || 0) + 1;
-      saveLocalDb(db);
+      if (incrementView) {
+        art.views_count = (art.views_count || 0) + 1;
+        saveLocalDb(db);
+      }
       const comments = db.comments
         .filter((c) => c.artwork_id === id)
         .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
-        .map((c) => ({ ...c, user: sanitizeProfile(db.profiles.find((p) => p.id === c.user_id)) }));
+        .map((c) => enrichCommentLocal(db, c, viewer?.id));
       return { ...enrichArtLocal(db, art, viewer?.id), comments };
     },
 
@@ -386,12 +478,15 @@ window.DataService = (function () {
       const viewer = localViewer(db);
       if (!viewer) throw new Error('يرجى تسجيل الدخول لنشر عمل فني');
       const artId = uid('art');
-      const storedImg = await saveMedia(`img_${artId}`, payload.image_data || payload.image_url);
+      const rawImg = payload.image_data || payload.image_url || '';
+      const storedImg = rawImg ? await saveMedia(`img_${artId}`, rawImg) : '';
+      const post_type = storedImg ? 'artwork' : 'status';
       const hashtags = String(payload.hashtags || '').split(/[,،\s]+/).map((h) => h.replace(/^#/, '').trim()).filter(Boolean);
       const art = {
         id: artId,
         artist_id: viewer.id,
-        title: String(payload.title || '').trim(),
+        post_type,
+        title: String(payload.title || (post_type === 'status' ? (payload.description || '').slice(0, 60) : 'عمل فني جديد')).trim(),
         title_en: String(payload.title_en || payload.title || '').trim(),
         description: String(payload.description || '').trim(),
         category_id: payload.category_id || 'traditional',
@@ -401,11 +496,12 @@ window.DataService = (function () {
         creation_date: payload.creation_date || new Date().toISOString().slice(0, 10),
         hashtags,
         visibility: payload.visibility === 'private' ? 'private' : 'public',
-        allow_download: payload.allow_download !== false,
+        allow_download: storedImg ? payload.allow_download !== false : false,
         is_featured: false,
         is_artwork_of_week: false,
         views_count: 1,
         downloads_count: 0,
+        shares_count: 0,
         created_at: new Date().toISOString(),
       };
       db.artworks.unshift(art);
@@ -442,29 +538,64 @@ window.DataService = (function () {
       const art = db.artworks.find((a) => a.id === id);
       if (!art || !viewer || (art.artist_id !== viewer.id && !isAdmin(viewer))) throw new Error('غير مصرح');
       db.artworks = db.artworks.filter((a) => a.id !== id);
+      const cmtIds = new Set(db.comments.filter((c) => c.artwork_id === id).map((c) => c.id));
       db.comments = db.comments.filter((c) => c.artwork_id !== id);
+      db.comment_likes = db.comment_likes.filter((cl) => !cmtIds.has(cl.comment_id));
       db.likes = db.likes.filter((l) => l.artwork_id !== id);
       db.favorites = db.favorites.filter((f) => f.artwork_id !== id);
       saveLocalDb(db);
       return { ok: true };
     },
 
-    async toggleLike(id) {
+    async setReaction(id, reaction = 'like', toggleIfSame = true) {
       if (mode === 'remote') return apiFetch(`/api/artworks/${id}/like`, { method: 'POST' });
       const db = loadLocalDb();
       const viewer = localViewer(db);
-      if (!viewer) throw new Error('يرجى تسجيل الدخول للإعجاب بالأعمال');
+      if (!viewer) throw new Error('يرجى تسجيل الدخول للتفاعل');
       const idx = db.likes.findIndex((l) => l.artwork_id === id && l.user_id === viewer.id);
-      let liked;
-      if (idx >= 0) { db.likes.splice(idx, 1); liked = false; }
-      else {
-        db.likes.push({ id: uid('lk'), artwork_id: id, user_id: viewer.id, created_at: new Date().toISOString() });
-        liked = true;
+      let my_reaction = '';
+      if (idx >= 0) {
+        const cur = db.likes[idx].reaction || 'like';
+        if (toggleIfSame && cur === reaction) {
+          db.likes.splice(idx, 1);
+          my_reaction = '';
+        } else {
+          db.likes[idx].reaction = reaction;
+          db.likes[idx].created_at = new Date().toISOString();
+          my_reaction = reaction;
+        }
+      } else {
+        db.likes.push({ id: uid('lk'), artwork_id: id, user_id: viewer.id, reaction, created_at: new Date().toISOString() });
+        my_reaction = reaction;
         const art = db.artworks.find((a) => a.id === id);
-        if (art) pushNotifLocal(db, { recipient_id: art.artist_id, actor_id: viewer.id, type: 'like', title: 'إعجاب جديد بعملك', message: `أعجب ${viewer.full_name} بعملك "${art.title}"`, target_id: art.id });
+        const emojiMap = { like: '👍', love: '❤️', wow: '😮', fire: '🔥', clap: '👏' };
+        if (art) pushNotifLocal(db, {
+          recipient_id: art.artist_id, actor_id: viewer.id, type: 'like',
+          title: `تفاعل جديد ${emojiMap[reaction] || '❤️'}`,
+          message: `تفاعل ${viewer.full_name} مع منشورك "${art.title}"`,
+          target_id: art.id,
+        });
       }
       saveLocalDb(db);
-      return { liked, likes_count: db.likes.filter((l) => l.artwork_id === id).length };
+      const art = db.artworks.find((a) => a.id === id);
+      return { liked: Boolean(my_reaction), my_reaction, likes_count: db.likes.filter((l) => l.artwork_id === id).length, artwork: art ? enrichArtLocal(db, art, viewer.id) : null };
+    },
+
+    async toggleLike(id) {
+      return service.setReaction(id, 'love', true);
+    },
+
+    async getReactionsList(artworkId) {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      return db.likes
+        .filter((l) => l.artwork_id === artworkId)
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+        .map((l) => {
+          const p = db.profiles.find((x) => x.id === l.user_id);
+          return p ? { reaction: l.reaction || 'like', created_at: l.created_at, user: enrichProfileLocal(db, p, viewer?.id) } : null;
+        })
+        .filter(Boolean);
     },
 
     async toggleFavorite(id) {
@@ -478,6 +609,16 @@ window.DataService = (function () {
       else { db.favorites.push({ id: uid('fav'), artwork_id: id, user_id: viewer.id, created_at: new Date().toISOString() }); favorited = true; }
       saveLocalDb(db);
       return { favorited };
+    },
+
+    async recordShare(id) {
+      if (mode !== 'local') return { ok: true };
+      const db = loadLocalDb();
+      const art = db.artworks.find((a) => a.id === id);
+      if (!art) return { ok: false };
+      art.shares_count = (art.shares_count || 0) + 1;
+      saveLocalDb(db);
+      return { ok: true, shares_count: art.shares_count };
     },
 
     async recordDownload(id) {
@@ -519,7 +660,22 @@ window.DataService = (function () {
         }
       }
       saveLocalDb(db);
-      return { ...comment, user: sanitizeProfile(viewer) };
+      return enrichCommentLocal(db, comment, viewer.id);
+    },
+
+    async toggleCommentLike(commentId) {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      if (!viewer) throw new Error('يرجى تسجيل الدخول للتفاعل مع التعليق');
+      const idx = db.comment_likes.findIndex((cl) => cl.comment_id === commentId && cl.user_id === viewer.id);
+      let liked;
+      if (idx >= 0) { db.comment_likes.splice(idx, 1); liked = false; }
+      else {
+        db.comment_likes.push({ id: uid('cl'), comment_id: commentId, user_id: viewer.id, created_at: new Date().toISOString() });
+        liked = true;
+      }
+      saveLocalDb(db);
+      return { liked, likes_count: db.comment_likes.filter((cl) => cl.comment_id === commentId).length };
     },
 
     async deleteComment(id) {
@@ -528,7 +684,9 @@ window.DataService = (function () {
       const viewer = localViewer(db);
       const cmt = db.comments.find((c) => c.id === id);
       if (!cmt || !viewer || (cmt.user_id !== viewer.id && !isAdmin(viewer))) throw new Error('غير مصرح');
-      db.comments = db.comments.filter((c) => c.id !== id && c.parent_id !== id);
+      const removedIds = new Set(db.comments.filter((c) => c.id === id || c.parent_id === id).map((c) => c.id));
+      db.comments = db.comments.filter((c) => !removedIds.has(c.id));
+      db.comment_likes = db.comment_likes.filter((cl) => !removedIds.has(cl.comment_id));
       saveLocalDb(db);
       return { ok: true };
     },
@@ -540,7 +698,7 @@ window.DataService = (function () {
       let list = db.profiles.filter((p) => !p.is_suspended);
       if (search) {
         const s = search.toLowerCase();
-        list = list.filter((p) => `${p.full_name} ${p.username} ${p.specialization} ${p.city}`.toLowerCase().includes(s));
+        list = list.filter((p) => `${p.full_name} ${p.full_name_en} ${p.username} ${p.specialization} ${p.city}`.toLowerCase().includes(s));
       }
       return list.map((p) => enrichProfileLocal(db, p, viewer?.id));
     },
@@ -552,6 +710,35 @@ window.DataService = (function () {
       const p = db.profiles.find((x) => x.id === id);
       if (!p) throw new Error('المستخدم غير موجود');
       return enrichProfileLocal(db, p, viewer?.id);
+    },
+
+    async getFollowersList(profileId) {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      const ids = db.followers.filter((f) => f.following_id === profileId).map((f) => f.follower_id);
+      return ids
+        .map((id) => db.profiles.find((p) => p.id === id))
+        .filter((p) => p && !p.is_suspended)
+        .map((p) => enrichProfileLocal(db, p, viewer?.id));
+    },
+
+    async getFollowingList(profileId) {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      const ids = db.followers.filter((f) => f.follower_id === profileId).map((f) => f.following_id);
+      return ids
+        .map((id) => db.profiles.find((p) => p.id === id))
+        .filter((p) => p && !p.is_suspended)
+        .map((p) => enrichProfileLocal(db, p, viewer?.id));
+    },
+
+    async getLikedArtworksByArtist(artistId) {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      return db.artworks
+        .filter((a) => a.artist_id === artistId && a.visibility === 'public')
+        .map((a) => enrichArtLocal(db, a, viewer?.id))
+        .sort((a, b) => b.likes_count - a.likes_count);
     },
 
     async updateProfile(id, payload) {
@@ -592,12 +779,98 @@ window.DataService = (function () {
       return { following, followers_count: db.followers.filter((f) => f.following_id === targetId).length };
     },
 
+    // ---------- MESSAGING (Messenger-style) ----------
+    async getConversations() {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      if (!viewer) return [];
+      const peersMap = new Map();
+      db.messages.forEach((m) => {
+        if (m.sender_id !== viewer.id && m.recipient_id !== viewer.id) return;
+        const peerId = m.sender_id === viewer.id ? m.recipient_id : m.sender_id;
+        const existing = peersMap.get(peerId);
+        if (!existing || new Date(m.created_at) > new Date(existing.lastMessage.created_at)) {
+          peersMap.set(peerId, { peerId, lastMessage: m, unread: 0 });
+        }
+      });
+      db.messages.forEach((m) => {
+        if (m.recipient_id === viewer.id && !m.is_read) {
+          const item = peersMap.get(m.sender_id);
+          if (item) item.unread += 1;
+        }
+      });
+      return Array.from(peersMap.values())
+        .map((c) => {
+          const p = db.profiles.find((x) => x.id === c.peerId);
+          return p ? { ...c, peer: enrichProfileLocal(db, p, viewer.id) } : null;
+        })
+        .filter(Boolean)
+        .sort((a, b) => new Date(b.lastMessage.created_at) - new Date(a.lastMessage.created_at));
+    },
+
+    async getMessages(peerId) {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      if (!viewer) return [];
+      return db.messages
+        .filter((m) => (m.sender_id === viewer.id && m.recipient_id === peerId) || (m.sender_id === peerId && m.recipient_id === viewer.id))
+        .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    },
+
+    async sendMessage(peerId, content) {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      if (!viewer) throw new Error('يرجى تسجيل الدخول لإرسال رسالة');
+      const txt = String(content || '').trim();
+      if (!txt) throw new Error('الرسالة فارغة');
+      const msg = {
+        id: uid('msg'),
+        sender_id: viewer.id,
+        recipient_id: peerId,
+        content: txt,
+        is_read: false,
+        created_at: new Date().toISOString(),
+      };
+      db.messages.push(msg);
+      pushNotifLocal(db, {
+        recipient_id: peerId, actor_id: viewer.id, type: 'message',
+        title: 'رسالة جديدة', message: `أرسل لك ${viewer.full_name}: ${txt.slice(0, 70)}`,
+        target_id: viewer.id,
+      });
+      saveLocalDb(db);
+      return msg;
+    },
+
+    async markMessagesRead(peerId) {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      if (!viewer) return { ok: true };
+      db.messages.forEach((m) => { if (m.sender_id === peerId && m.recipient_id === viewer.id) m.is_read = true; });
+      saveLocalDb(db);
+      return { ok: true };
+    },
+
+    async getUnreadMessagesCount() {
+      const db = loadLocalDb();
+      const viewer = localViewer(db);
+      if (!viewer) return 0;
+      return db.messages.filter((m) => m.recipient_id === viewer.id && !m.is_read).length;
+    },
+
     async getNotifications() {
       if (mode === 'remote') return apiFetch('/api/notifications');
       const db = loadLocalDb();
       const viewer = localViewer(db);
       if (!viewer) return [];
       return db.notifications.filter((n) => n.recipient_id === viewer.id).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    },
+
+    async markNotificationRead(id) {
+      if (mode !== 'local') return { ok: true };
+      const db = loadLocalDb();
+      const n = db.notifications.find((x) => x.id === id);
+      if (n) { n.is_read = true; saveLocalDb(db); }
+      return { ok: true };
     },
 
     async markNotificationsRead() {
@@ -645,7 +918,7 @@ window.DataService = (function () {
         },
         users: db.profiles.map((p) => enrichProfileLocal(db, p, viewer.id)),
         artworks: db.artworks.map((a) => enrichArtLocal(db, a, viewer.id)),
-        comments: db.comments.map((c) => ({ ...c, user: sanitizeProfile(db.profiles.find((p) => p.id === c.user_id)) })),
+        comments: db.comments.map((c) => enrichCommentLocal(db, c, viewer.id)),
         reports: db.reports.map((r) => ({ ...r, reporter: sanitizeProfile(db.profiles.find((p) => p.id === r.reporter_id)) })),
         categories: db.categories,
         announcements: db.announcements,
@@ -738,7 +1011,7 @@ window.DataService = (function () {
     }
   };
 
-  // Wrap all API methods so mode === 'supabase' delegates cleanly to SupabaseAdapter
+  // Wrap API methods so mode === 'supabase' delegates cleanly to SupabaseAdapter
   const supabaseMethods = [
     'refreshMe', 'register', 'login', 'recover', 'logout',
     'getCategories', 'getArtworks', 'getArtworkDetail', 'createArtwork', 'updateArtwork', 'deleteArtwork',
@@ -766,12 +1039,6 @@ window.DataService = (function () {
       return orig.apply(service, args);
     };
   });
-
-  // Override exportBackup in supabase mode to export live fetched data
-  const origBackup = service.exportBackup;
-  service.exportBackup = function () {
-    return origBackup.apply(service, arguments);
-  };
 
   return service;
 })();
