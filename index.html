@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#121212" />
+  <title>الرسيم السوداني | ALRASEEM SUDANI</title>
+  <meta name="description" content="افتح تطبيق الرسيم السوداني مباشرةً أو حمّله على هاتفك بدون مشاكل حزم أو تثبيت." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="الرسيم السوداني | ALRASEEM SUDANI" />
+  <meta property="og:description" content="مساحة تجمع الإبداع، وتحفظ الفن، وتُظهر المواهب. افتح التطبيق فورًا أو حمّل نسخة الأندرويد مباشرة." />
+  <meta property="og:image" content="https://abdomauhaaldeen-stack.github.io/-alraseem-sudani-./icon-512.png" />
+  <meta property="og:url" content="https://abdomauhaaldeen-stack.github.io/-alraseem-sudani-./" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f0f10;
+      --card: #18181b;
+      --card-border: rgba(212, 175, 55, 0.28);
+      --gold: #d4af37;
+      --gold-light: #f0cf65;
+      --text: #f5f5f4;
+      --muted: #b3b3b8;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at top center, rgba(212, 175, 55, 0.16), transparent 45%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      line-height: 1.7;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 24px;
+      padding: 28px 22px 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      text-align: center;
+    }
+    .logo {
+      width: 96px;
+      height: 96px;
+      border-radius: 22px;
+      object-fit: cover;
+      border: 2px solid rgba(212, 175, 55, 0.65);
+      box-shadow: 0 10px 30px rgba(212, 175, 55, 0.2);
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-family: 'Amiri', 'Cairo', serif;
+      font-size: 2rem;
+      color: var(--gold-light);
+      line-height: 1.2;
+    }
+    .subtitle {
+      font-size: 0.85rem;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+      margin-top: 4px;
+      margin-bottom: 14px;
+    }
+    .desc {
+      color: #e4e4e7;
+      font-size: 0.96rem;
+      margin-bottom: 22px;
+    }
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      padding: 15px 18px;
+      border-radius: 14px;
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: 700;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--gold), var(--gold-light));
+      color: #121212;
+      box-shadow: 0 8px 24px rgba(212, 175, 55, 0.28);
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      margin-top: 12px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: #86efac;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.3);
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .note {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+    .guide {
+      text-align: right;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-top: 20px;
+      font-size: 0.85rem;
+      color: #d4d4d8;
+    }
+    .guide h2 {
+      font-size: 0.9rem;
+      color: var(--gold-light);
+      margin-bottom: 8px;
+    }
+    .guide ul { padding-right: 18px; }
+    .guide li { margin-bottom: 6px; }
+    .share-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .btn-small {
+      padding: 11px 12px;
+      font-size: 0.88rem;
+      border-radius: 12px;
+      background: rgba(212, 175, 55, 0.12);
+      color: var(--gold-light);
+      border: 1px solid rgba(212, 175, 55, 0.3);
+    }
+    .toast {
+      margin-top: 10px;
+      font-size: 0.84rem;
+      color: #86efac;
+      min-height: 20px;
+    }
+    .meta {
+      margin-top: 14px;
+      font-size: 0.78rem;
+      color: #71717a;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="./brand-logo.jpg" alt="شعار الرسيم السوداني" />
+    <h1>الرسيم السوداني</h1>
+    <div class="subtitle">ALRASEEM SUDANI</div>
+    <p class="desc">مساحة تجمع الإبداع، وتحفظ الفن، وتُظهر المواهب السودانية.<br />اختر طريقة الفتح أو التحميل المناسبة لهاتفك:</p>
+
+    <div class="badge">يعمل على جميع الهواتف (Android و iPhone) بدون أخطاء حزم</div>
+    <a class="btn btn-primary" href="./app/">
+      <span>فتح التطبيق مباشرةً وتثبيته</span>
+    </a>
+    <p class="note">الأفضل والأضمن: يفتح فورًا في المتصفح ويمكن إضافته كأيقونة تطبيق على الشاشة الرئيسية بدون أي تحذير أو خطأ حزمة.</p>
+
+    <a class="btn btn-secondary" href="./ALRASEEM-SUDANI.apk" download="ALRASEEM-SUDANI.apk">
+      <span>تحميل ملف Android APK (2.1 MB)</span>
+    </a>
+    <p class="note">يتطلب Android 7.0 أو أحدث • الإصدار 1.0.0</p>
+
+    <section class="guide">
+      <h2>حل سريع إذا ظهر لك "الحزم لم تتوافق" عند تثبيت APK</h2>
+      <ul>
+        <li>احذف أي نسخة قديمة من التطبيق موجودة على الهاتف أولًا، ثم أعد التثبيت (اختلاف التوقيع يسبب تعارض الحزمة).</li>
+        <li>أو افتح <strong>التطبيق مباشرةً</strong> بالزر الذهبي أعلاه: في Android اضغط قائمة المتصفح (⋮) ثم <strong>إضافة إلى الشاشة الرئيسية / تثبيت التطبيق</strong>، وفي iPhone اضغط مشاركة ثم <strong>إضافة إلى الصفحة الرئيسية</strong>.</li>
+      </ul>
+    </section>
+
+    <div class="share-row">
+      <button class="btn btn-small" id="copyBtn" type="button">نسخ الرابط</button>
+      <a class="btn btn-small" id="waBtn" href="#" target="_blank" rel="noopener">مشاركة واتساب</a>
+    </div>
+    <div class="toast" id="toast" aria-live="polite"></div>
+
+    <div class="meta">مستضاف بشكل رسمي عبر GitHub Pages (HTTPS)</div>
+  </main>
+
+  <script>
+    const pageUrl = window.location.href.split('#')[0];
+    const msg = `جرّب تطبيق الرسيم السوداني | ALRASEEM SUDANI:\n${pageUrl}`;
+    document.getElementById('waBtn').href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      const toast = document.getElementById('toast');
+      try {
+        await navigator.clipboard.writeText(pageUrl);
+        toast.textContent = 'تم نسخ الرابط بنجاح!';
+      } catch {
+        prompt('انسخ الرابط:', pageUrl);
+      }
+      setTimeout(() => { toast.textContent = ''; }, 2500);
+    });
+  </script>
+</body>
+</html>

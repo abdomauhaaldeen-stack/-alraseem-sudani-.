@@ -1,0 +1,33 @@
+{
+  "name": "الرسيم السوداني | ALRASEEM SUDANI",
+  "short_name": "الرسيم السوداني",
+  "description": "الرسيم السوداني – مساحة تجمع الإبداع، وتحفظ الفن، وتُظهر المواهب. Where Sudanese Art Meets the World.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "dir": "rtl",
+  "lang": "ar",
+  "categories": [
+    "art",
+    "design",
+    "social",
+    "entertainment"
+  ],
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
